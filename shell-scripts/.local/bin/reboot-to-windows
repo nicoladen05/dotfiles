@@ -1,28 +1,21 @@
 #!/bin/bash
-# Boot Windows once: set the firmware's BootNext to Windows Boot Manager, then
-# reboot through Omarchy. Later boots return to the normal order (Limine).
+# Boot Windows once through systemd-boot's auto-windows entry, then reboot the
+# Omarchy way (closes apps, shows the shutdown cover). Later boots go back to
+# the default entry.
 #
-# logind can't do this: it only accepts entries it finds itself, and the Limine
-# "Windows" entry isn't among them, so `systemctl reboot --boot-loader-entry`
-# refuses it.
+# Same as `systemctl reboot --boot-loader-entry=auto-windows`, split in two so
+# the reboot runs through omarchy-system: logind keeps the one-shot entry and
+# applies it at the next reboot. No password needed.
 
-entry=$(efibootmgr | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Windows Boot Manager.*/\1/p' | head -n1)
+login1=(org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager)
 
-if [[ -z $entry ]]; then
-  omarchy-notification-send -u critical "Reboot to Windows failed" "No Windows Boot Manager entry found."
+if ! busctl call "${login1[@]}" SetRebootToBootLoaderEntry s auto-windows >/dev/null; then
+  omarchy-notification-send -u critical "Reboot to Windows failed" "systemd-boot has no auto-windows entry."
   exit 1
 fi
 
-pkexec /usr/bin/efibootmgr --bootnext "$entry" >/dev/null
-status=$?
-
-case $status in
-  0) ;;
-  126 | 127) exit 0 ;; # Password dialog dismissed or denied: stay here.
-  *)
-    omarchy-notification-send -u critical "Reboot to Windows failed" "Could not set the next boot entry."
-    exit 1
-    ;;
-esac
-
-exec omarchy-system reboot
+if ! omarchy-system reboot; then
+  # Don't leave Windows armed for some later reboot.
+  busctl call "${login1[@]}" SetRebootToBootLoaderEntry s "" >/dev/null
+  exit 1
+fi
