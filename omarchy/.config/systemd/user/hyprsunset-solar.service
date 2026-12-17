@@ -1,0 +1,10 @@
+[Unit]
+Description=Set the screen temperature from the sun's position
+ConditionPathExists=%h/.config/hyprsunset-solar.toml
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/hyprsunset-solar
+# Runs every minute: keep its errors in the journal, but not each start and stop
+SyslogLevel=warning
+LogLevelMax=notice

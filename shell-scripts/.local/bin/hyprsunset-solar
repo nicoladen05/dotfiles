@@ -1,0 +1,155 @@
+#!/usr/bin/python3
+"""Drive hyprsunset from the sun's position, modelled on f.lux for Windows.
+
+Run once a minute by hyprsunset-solar.timer. Settings live in
+~/.config/hyprsunset-solar.toml (local only, it holds your location):
+
+    latitude = 0.0     # required
+    longitude = 0.0    # required, east is positive
+    wake = "07:00"     # bedtime colours start 9 hours before this
+    day = 6500         # optional, as are the next two (f.lux's defaults)
+    night = 3400
+    bedtime = 1900
+
+Usage: hyprsunset-solar                        apply the colour for right now
+       hyprsunset-solar --preview [YYYY-MM-DD] print the curve for a day
+"""
+
+import json
+import math
+import os
+import subprocess
+import sys
+import tomllib
+from datetime import datetime, timedelta
+from pathlib import Path
+
+# The sunset fade follows the sun's elevation, so its length varies with the
+# season. In central Europe these angles give about an hour, starting about 25
+# minutes before sunset, which is how f.lux's slow transition behaves.
+FADE_HIGH = 3.0
+FADE_LOW = -6.0
+
+BEDTIME_BEFORE_WAKE = 9 * 60  # minutes, as in f.lux
+BEDTIME_FADE = 60
+
+# Omarchy's nightlight toggle and indicator read anything below this as "on".
+NIGHTLIGHT_BELOW = 6000
+
+CONFIG = Path.home() / ".config/hyprsunset-solar.toml"
+STATE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "hyprsunset-solar.json"
+
+
+def load_config():
+    with CONFIG.open("rb") as f:
+        raw = tomllib.load(f)
+    hour, minute = map(int, raw.get("wake", "07:00").split(":"))
+    return {
+        "lat": float(raw["latitude"]),
+        "lon": float(raw["longitude"]),
+        "wake": hour * 60 + minute,
+        "day": int(raw.get("day", 6500)),
+        "night": int(raw.get("night", 3400)),
+        "bedtime": int(raw.get("bedtime", 1900)),
+    }
+
+
+def clamp(x):
+    return max(0.0, min(1.0, x))
+
+
+def elevation(when, lat, lon):
+    """Geometric solar elevation in degrees (Astronomical Almanac, ~0.01 deg)."""
+    n = when.timestamp() / 86400 + 2440587.5 - 2451545.0
+    g = math.radians((357.528 + 0.9856003 * n) % 360)
+    mean_lon = 280.460 + 0.9856474 * n
+    ecl = math.radians((mean_lon + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g)) % 360)
+    tilt = math.radians(23.439 - 0.0000004 * n)
+    ra = math.atan2(math.cos(tilt) * math.sin(ecl), math.cos(ecl))
+    dec = math.asin(math.sin(tilt) * math.sin(ecl))
+    sidereal = math.radians((280.46062 + 360.98564737 * n + lon) % 360)
+    phi = math.radians(lat)
+    return math.degrees(math.asin(
+        math.sin(phi) * math.sin(dec)
+        + math.cos(phi) * math.cos(dec) * math.cos(sidereal - ra)))
+
+
+def bedtime_amount(when, wake):
+    """0 outside bedtime, 1 during it, with a fade at both ends."""
+    into = (when.hour * 60 + when.minute + when.second / 60
+            - (wake - BEDTIME_BEFORE_WAKE)) % 1440
+    return clamp(min(into, BEDTIME_BEFORE_WAKE - into) / BEDTIME_FADE)
+
+
+def mix(a, b, amount):
+    """Blend two temperatures in mireds, so the fade looks even."""
+    return 1 / ((1 - amount) / a + amount / b)
+
+
+def target(when, cfg):
+    dark = clamp((FADE_HIGH - elevation(when, cfg["lat"], cfg["lon"])) / (FADE_HIGH - FADE_LOW))
+    evening = mix(cfg["day"], cfg["night"], dark)
+    # Scaled by darkness: in midsummer bedtime can start before sunset, and the
+    # bedtime colour should not show while the sun is up.
+    return round(mix(evening, cfg["bedtime"], dark * bedtime_amount(when, cfg["wake"])))
+
+
+def hyprsunset(*args):
+    r = subprocess.run(["hyprctl", "hyprsunset", *args], capture_output=True, text=True, timeout=5)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def apply_now(cfg):
+    pid = subprocess.run(["pgrep", "-n", "-u", str(os.getuid()), "-x", "hyprsunset"],
+                         capture_output=True, text=True).stdout.strip()
+    reported = hyprsunset("temperature")
+    if not pid or not reported.isdigit():
+        return  # not running (yet); the next run tries again
+
+    current = cfg["day"] if hyprsunset("identity", "get") == "true" else int(reported)
+    want = target(datetime.now().astimezone(), cfg)
+
+    try:
+        state = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        state = {}
+
+    # A temperature we didn't set was set by hand, e.g. with the nightlight
+    # toggle. Leave it until the schedule catches up with it: "off" lasts until
+    # daylight, "on" until the evening is at least as warm.
+    if state.get("pid") == pid and current != state.get("applied"):
+        if current >= NIGHTLIGHT_BELOW:
+            caught_up = want >= NIGHTLIGHT_BELOW
+        else:
+            caught_up = want <= max(current, cfg["bedtime"])
+        if not caught_up:
+            return
+
+    if want != current:
+        hyprsunset("temperature", str(want))
+        if want >= cfg["day"]:
+            hyprsunset("identity")  # no tint at all during the day
+    STATE.write_text(json.dumps({"pid": pid, "applied": want}))
+
+    if (want < NIGHTLIGHT_BELOW) != (current < NIGHTLIGHT_BELOW):
+        subprocess.run(["omarchy-shell", "-q", "nightlight", "refresh"], timeout=10)
+
+
+def preview(cfg, day):
+    start = datetime.strptime(day, "%Y-%m-%d") if day else datetime.now()
+    start = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    for step in range(0, 1440, 15):
+        when = (start + timedelta(minutes=step)).astimezone()
+        kelvin = target(when, cfg)
+        print(f"{when:%H:%M}  {elevation(when, cfg['lat'], cfg['lon']):6.1f}°  "
+              f"{kelvin:5d}K  {'█' * round(kelvin / 130)}")
+
+
+if __name__ == "__main__":
+    config = load_config()
+    if sys.argv[1:2] == ["--preview"]:
+        preview(config, sys.argv[2] if len(sys.argv) > 2 else None)
+    elif len(sys.argv) > 1:
+        sys.exit(__doc__)
+    else:
+        apply_now(config)
