@@ -3,6 +3,8 @@
 status is-interactive; or return
 # Zed captures the environment with an interactive shell that has no terminal.
 isatty stdin; or return
+# Keep Zed terminals as plain shells.
+set -q ZED_TERM; and return
 
 if not set -q SSH_CONNECTION; and not set -q SSH_TTY
     return
