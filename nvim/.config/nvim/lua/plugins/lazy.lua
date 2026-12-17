@@ -40,7 +40,6 @@ require("lazy").setup({
 
 		require("plugins.coding.autotag"),
 		require("plugins.coding.completion"),
-		require("plugins.coding.windsurf"),
 		require("plugins.coding.99"),
 		require("plugins.coding.debugger"),
 		require("plugins.coding.dial"),
