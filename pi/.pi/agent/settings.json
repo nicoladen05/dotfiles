@@ -1,8 +1,10 @@
 {
-  "lastChangelogVersion": "1.0.0",
+  "collapseChangelog": true,
+  "quietStartup": true,
+  "lastChangelogVersion": "1.5.0",
   "theme": "omarchy-system",
-  "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6-sol",
+  "defaultProvider": "openrouter",
+  "defaultModel": "z-ai/glm-5.3-flash",
   "enabledModels": [
     "openrouter/z-ai/glm-5.3-flash",
     "openai-codex/gpt-6-luna",
@@ -14,5 +16,7 @@
     "npm:@dietrichgebert/ponytail"
   ],
   "hideThinkingBlock": false,
-  "quietStartup": true
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-spark\",\"scope\":\"user\"}": "1.1.0"
+  }
 }
