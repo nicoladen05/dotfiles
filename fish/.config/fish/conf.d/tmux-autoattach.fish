@@ -1,6 +1,8 @@
 # Auto-attach tmux for interactive SSH logins.
 # Do not intercept non-interactive SSH commands such as mosh-server startup.
 status is-interactive; or return
+# Zed captures the environment with an interactive shell that has no terminal.
+isatty stdin; or return
 
 if not set -q SSH_CONNECTION; and not set -q SSH_TTY
     return

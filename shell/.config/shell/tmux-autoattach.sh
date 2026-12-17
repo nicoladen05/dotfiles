@@ -1,4 +1,6 @@
 # Auto-attach tmux for interactive SSH logins.
+# Zed captures the environment with an interactive shell that has no terminal.
+[ -t 0 ] || return 0
 [ -n "$SSH_CONNECTION$SSH_TTY" ] || return 0
 [ -z "$TMUX" ] || return 0
 # herdr panes inherit SSH_* from the server's login; keep them as plain shells.
