@@ -120,3 +120,4 @@ Services:
 - TCP forwarding from the Tailscale host `minecraft-server` to the VPS public IP
 - `cloudflared` — own tunnel `vps` (separate from the `docker` tunnel) at `/opt/containers/cloudflared`; host network so routes can target `localhost`; token in `.secrets/tunnel_token`
 - `moodle-alt` — Moodle/Artemis client; runs from `~/claude-sandbox/moodle-alt` with `npm start` on port 8001; public: `https://uni.nicoladen.dev` through the `vps` tunnel
+- `t3code` — T3 Code server; systemd user unit `t3code.service`, listening on `127.0.0.1:3773`; Tailscale Serve: `https://vps.coati-newton.ts.net` (node hostname, not a Tailscale Service); also reachable through T3 Connect
