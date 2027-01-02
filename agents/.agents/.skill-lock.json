@@ -9,15 +9,6 @@
       "skillFolderHash": "0e6f8d7223a0abe73f81e890b3ec76257029a834",
       "installedAt": "2026-07-14T20:25:52.769Z",
       "updatedAt": "2026-07-14T20:25:52.769Z"
-    },
-    "find-skills": {
-      "source": "vercel-labs/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/vercel-labs/skills.git",
-      "skillPath": "skills/find-skills/SKILL.md",
-      "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
-      "installedAt": "2026-07-14T20:25:58.263Z",
-      "updatedAt": "2026-07-14T20:25:58.263Z"
     }
   },
   "dismissed": {
